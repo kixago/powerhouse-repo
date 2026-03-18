@@ -1,0 +1,13 @@
+[Unit]
+Description=Optimize network for Tailscale UDP GRO forwarding
+Documentation=https://tailscale.com/s/ethtool-config-udp-gro
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/tailscale-optimize.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

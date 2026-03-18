@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="person">
+		<email>your-email@example.com</email>
+		<name>Your Name</name>
+	</maintainer>
+	<upstream>
+		<remote-id type="github">tailscale/tailscale</remote-id>
+		<bugs-to>https://github.com/tailscale/tailscale/issues</bugs-to>
+	</upstream>
+	<longdescription>
+		Tailscale is a zero-config VPN that creates a secure mesh network
+		between your devices using WireGuard under the hood. It handles
+		NAT traversal, key management, and authentication automatically.
+	</longdescription>
+	<use>
+		<flag name="openrc">Install OpenRC init scripts</flag>
+		<flag name="systemd">Install systemd service unit</flag>
+	</use>
+</pkgmetadata>

@@ -1,0 +1,163 @@
+--- a/src/portal.cpp
++++ b/src/portal.cpp
+@@ -43,48 +43,35 @@
+         connection = sdbus::createSessionBusConnection();
+         
+         // Request the portal name
+-        connection->requestName(PORTAL_NAME);
++        connection->requestName(sdbus::ServiceName{PORTAL_NAME});
+         
+         // Create the portal object
+-        object = sdbus::createObject(*connection, PORTAL_PATH);
++        object = sdbus::createObject(*connection, sdbus::ObjectPath{PORTAL_PATH});
+         std::cout << "Portal D-Bus interface registered at " << PORTAL_NAME << std::endl;
+         std::cout << "Portal registered on SESSION bus (not system bus)" << std::endl;
+         std::cout << "Portal version: 2" << std::endl;
+         std::cout << "Portal path: " << PORTAL_PATH << std::endl;
+         std::cout << "Portal interface: " << PORTAL_INTERFACE << std::endl;
+ 
+-        // Register RemoteDesktop interface methods with correct signatures
+-        object->registerMethod(PORTAL_INTERFACE, "CreateSession", "oosa{sv}", "ua{sv}", 
+-                              [this](sdbus::MethodCall call) { CreateSession(std::move(call)); });
+-        
+-        /* object->registerMethod(PORTAL_INTERFACE, "SelectSources", "oosa{sv}", "ua{sv}", 
+-                              [this](sdbus::MethodCall call) { SelectSources(std::move(call)); }); */
+-        
+-        object->registerMethod(PORTAL_INTERFACE, "SelectDevices", "oosa{sv}", "ua{sv}", 
+-                              [this](sdbus::MethodCall call) { SelectDevices(std::move(call)); });
+-        
+-        object->registerMethod(PORTAL_INTERFACE, "Start", "oossa{sv}", "ua{sv}", 
+-                              [this](sdbus::MethodCall call) { Start(std::move(call)); });
+-        
+-        // Add the input notification methods that clients call to send input events
+-        object->registerMethod(PORTAL_INTERFACE, "NotifyPointerMotion", "oa{sv}dd", "", 
+-                              [this](sdbus::MethodCall call) { NotifyPointerMotion(std::move(call)); });
+-        
+-        object->registerMethod(PORTAL_INTERFACE, "NotifyPointerButton", "oa{sv}iu", "", 
+-                              [this](sdbus::MethodCall call) { NotifyPointerButton(std::move(call)); });
+-        
+-        object->registerMethod(PORTAL_INTERFACE, "NotifyKeyboardKeycode", "oa{sv}iu", "", 
+-                              [this](sdbus::MethodCall call) { NotifyKeyboardKeycode(std::move(call)); });
+-        
+-        object->registerMethod(PORTAL_INTERFACE, "NotifyPointerAxis", "oa{sv}dd", "", 
+-                              [this](sdbus::MethodCall call) { NotifyPointerAxis(std::move(call)); });
+-        
+-        // Modern EIS (Emulated Input Server) method - this is what deskflow actually uses!
+-        object->registerMethod(PORTAL_INTERFACE, "ConnectToEIS", "osa{sv}", "h", 
+-                              [this](sdbus::MethodCall call) { ConnectToEIS(std::move(call)); });
+-        object->registerProperty(PORTAL_INTERFACE, "version", "u", [](sdbus::PropertyGetReply& reply) -> void { reply << (uint)2; });
+-        // Finalize the object
+-        object->finishRegistration();
++        // Register RemoteDesktop interface via sdbus-c++ 2.x vtable API
++        auto makeMethod = [](const char* name, const char* inSig, const char* outSig, sdbus::method_callback cb) {
++            sdbus::MethodVTableItem item = sdbus::registerMethod(sdbus::MethodName{name});
++            item.inputSignature = sdbus::Signature{inSig};
++            item.outputSignature = sdbus::Signature{outSig};
++            item.callbackHandler = std::move(cb);
++            return item;
++        };
++        object->addVTable(
++            makeMethod("CreateSession", "oosa{sv}", "ua{sv}", [this](sdbus::MethodCall call) { CreateSession(std::move(call)); }),
++            makeMethod("SelectDevices", "oosa{sv}", "ua{sv}", [this](sdbus::MethodCall call) { SelectDevices(std::move(call)); }),
++            makeMethod("Start", "oossa{sv}", "ua{sv}", [this](sdbus::MethodCall call) { Start(std::move(call)); }),
++            makeMethod("NotifyPointerMotion", "oa{sv}dd", "", [this](sdbus::MethodCall call) { NotifyPointerMotion(std::move(call)); }),
++            makeMethod("NotifyPointerButton", "oa{sv}iu", "", [this](sdbus::MethodCall call) { NotifyPointerButton(std::move(call)); }),
++            makeMethod("NotifyKeyboardKeycode", "oa{sv}iu", "", [this](sdbus::MethodCall call) { NotifyKeyboardKeycode(std::move(call)); }),
++            makeMethod("NotifyPointerAxis", "oa{sv}dd", "", [this](sdbus::MethodCall call) { NotifyPointerAxis(std::move(call)); }),
++            makeMethod("ConnectToEIS", "osa{sv}", "h", [this](sdbus::MethodCall call) { ConnectToEIS(std::move(call)); }),
++            sdbus::registerProperty("version").withGetter([](){ return uint32_t{2}; })
++        ).forInterface(PORTAL_INTERFACE);
+         
+         std::cout << "Portal D-Bus interface registered at " << PORTAL_NAME << std::endl;
+         std::cout << "Portal registered on SESSION bus (not system bus)" << std::endl;
+@@ -410,20 +397,10 @@
+     
+     // Forward to virtual pointer with proper Wayland scroll protocol
+     if (libei_handler && libei_handler->pointer) {
+-        // Set axis source for legacy scroll events
+-        libei_handler->pointer->send_axis_source(WL_POINTER_AXIS_SOURCE_WHEEL);
+-        
+-        // Send scroll events for both axes if non-zero
+-        if (dx != 0.0) {
+-            libei_handler->pointer->send_axis(time, WL_POINTER_AXIS_HORIZONTAL_SCROLL, dx, dy);
+-            libei_handler->pointer->send_axis_stop(time, WL_POINTER_AXIS_HORIZONTAL_SCROLL);
+-        }
+-        if (dy != 0.0) {
+-            libei_handler->pointer->send_axis(time, WL_POINTER_AXIS_VERTICAL_SCROLL, dx, dy);
+-            libei_handler->pointer->send_axis_stop(time, WL_POINTER_AXIS_VERTICAL_SCROLL);
+-        }
++        // Use discrete scroll - convert float deltas to int clicks
++        libei_handler->pointer->send_axis_discrete(time, static_cast<int32_t>(dx), static_cast<int32_t>(dy));
+         libei_handler->pointer->send_frame();
+-        std::cout << "✅ Legacy axis event forwarded with proper scroll protocol" << std::endl;
++        std::cout << "✅ Discrete axis event forwarded" << std::endl;
+     } else {
+         std::cout << "❌ No virtual pointer available" << std::endl;
+     }
+@@ -453,13 +430,13 @@
+         }
+     } catch (const std::exception& e) {
+         std::cerr << "Error extracting ConnectToEIS parameters: " << e.what() << std::endl;
+-        call.createErrorReply(sdbus::Error("org.freedesktop.portal.Error.Failed", "Failed to extract parameters")).send();
++        call.createErrorReply(sdbus::Error(sdbus::Error::Name{"org.freedesktop.portal.Error.Failed"}, "Failed to extract parameters")).send();
+         return;
+     }
+     
+     if (!libei_handler || !libei_handler->keyboard || !libei_handler->pointer) {
+         std::cerr << "Virtual devices not available" << std::endl;
+-        call.createErrorReply(sdbus::Error("org.freedesktop.portal.Error.Failed", "Virtual devices not available")).send();
++        call.createErrorReply(sdbus::Error(sdbus::Error::Name{"org.freedesktop.portal.Error.Failed"}, "Virtual devices not available")).send();
+         return;
+     }
+     
+@@ -467,7 +444,7 @@
+     int socket_pair[2];
+     if (socketpair(AF_UNIX, SOCK_STREAM, 0, socket_pair) == -1) {
+         std::cerr << "Error creating socket pair: " << strerror(errno) << std::endl;
+-        call.createErrorReply(sdbus::Error("org.freedesktop.portal.Error.Failed", "Failed to create socket pair")).send();
++        call.createErrorReply(sdbus::Error(sdbus::Error::Name{"org.freedesktop.portal.Error.Failed"}, "Failed to create socket pair")).send();
+         return;
+     }
+     
+@@ -858,13 +835,13 @@
+                 
+                 if (dx != 0.0) {
+                     std::cout << "🔄 Sending horizontal scroll: " << (dx * scale_factor) << std::endl;
+-                    libei_handler->pointer->send_axis(time, WL_POINTER_AXIS_HORIZONTAL_SCROLL, dx * scale_factor, dy);
++                    libei_handler->pointer->send_axis(time, WL_POINTER_AXIS_HORIZONTAL_SCROLL, dx * scale_factor, 0);
+                     // Send axis stop to complete the scroll event
+                     libei_handler->pointer->send_axis_stop(time, WL_POINTER_AXIS_HORIZONTAL_SCROLL);
+                 }
+                 if (dy != 0.0) {
+                     std::cout << "🔄 Sending vertical scroll: " << (dy * scale_factor) << std::endl;
+-                    libei_handler->pointer->send_axis(time, WL_POINTER_AXIS_VERTICAL_SCROLL, dx * scale_factor, dy);
++                    libei_handler->pointer->send_axis(time, WL_POINTER_AXIS_VERTICAL_SCROLL, dy * scale_factor, 0);
+                     // Send axis stop to complete the scroll event  
+                     libei_handler->pointer->send_axis_stop(time, WL_POINTER_AXIS_VERTICAL_SCROLL);
+                 }
+--- a/src/wayland_virtual_pointer.cpp
++++ b/src/wayland_virtual_pointer.cpp
+@@ -130,9 +130,14 @@
+     std::cout << "send_axis_discrete: dx=" << dx << " dy=" << dy << std::endl;
+     if (virtual_pointer) {
+         if(dy < 0) {
+-            zwlr_virtual_pointer_v1_axis_discrete(virtual_pointer, time, WL_POINTER_AXIS_VERTICAL_SCROLL, wl_fixed_from_int(-15), -1);
++            zwlr_virtual_pointer_v1_axis_discrete(virtual_pointer, time, WL_POINTER_AXIS_VERTICAL_SCROLL, wl_fixed_from_int(dy), -1);
+         } else if(dy > 0) {
+-            zwlr_virtual_pointer_v1_axis_discrete(virtual_pointer, time, WL_POINTER_AXIS_VERTICAL_SCROLL, wl_fixed_from_int(15), 1);
++            zwlr_virtual_pointer_v1_axis_discrete(virtual_pointer, time, WL_POINTER_AXIS_VERTICAL_SCROLL, wl_fixed_from_int(dy), 1);
++        }
++        if(dx < 0) {
++            zwlr_virtual_pointer_v1_axis_discrete(virtual_pointer, time, WL_POINTER_AXIS_HORIZONTAL_SCROLL, wl_fixed_from_int(dx), -1);
++        } else if(dx > 0) {
++            zwlr_virtual_pointer_v1_axis_discrete(virtual_pointer, time, WL_POINTER_AXIS_HORIZONTAL_SCROLL, wl_fixed_from_int(dx), 1);
+         }
+     }
+ }
+@@ -148,4 +153,4 @@
+         zwlr_virtual_pointer_v1_frame(virtual_pointer);
+         wl_display_flush(display);
+     }
+-} 
+\ No newline at end of file
++} 

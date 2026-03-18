@@ -1,0 +1,4 @@
+# Config for tailscaled
+
+# Additional options to pass to tailscaled
+TAILSCALED_OPTS="--state=/var/lib/tailscale/tailscaled.state --socket=/run/tailscale/tailscaled.sock"
