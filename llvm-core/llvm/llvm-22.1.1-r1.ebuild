@@ -340,6 +340,14 @@ get_distribution_components() {
 			llvm-undname
 			llvm-windres
 			llvm-xray
+			# BOLT tools
+			llvm-bolt
+			llvm-bolt-binary-analysis
+			llvm-bolt-heatmap
+			merge-fdata
+			bolt
+			bolt_rt
+                        
 			obj2yaml
 			opt
 			reduce-chunk-list
