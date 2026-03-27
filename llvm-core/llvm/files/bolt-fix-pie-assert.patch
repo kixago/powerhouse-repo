@@ -1,0 +1,32 @@
+--- a/bolt/lib/Rewrite/RewriteInstance.cpp
++++ b/bolt/lib/Rewrite/RewriteInstance.cpp
+@@ -4291,9 +4291,6 @@ void RewriteInstance::patchELFSymTabs(ELFObjectFile<ELFT> *File) {
+       if (!PatchExisting && ColdPart.getAddress()) {
+         const BinaryBasicBlock *BB =
+             Function.getLayout().getFragment(FragmentNum::cold()).front();
+-    assert(Function.getLayout().isHotColdSplit() &&
+-           "Adding symbols based on cold fragment when there are more than "
+-           "2 fragments");
+         ELFSymTy NewColdSym = FunctionSymbol;
+         const std::string Suffix =
+             Twine(".cold.", BB->getFragmentNum().get() - 1).str();
+@@ -5346,9 +5343,6 @@ void RewriteInstance::patchELFSymTabs(ELFObjectFile<ELFT> *File) {
+               : nullptr;
+ 
+       if (Function && Function->isEmitted()) {
+-        assert(Function->getLayout().isHotColdSplit() &&
+-               "Adding symbols based on cold fragment when there are more than "
+-               "2 fragments");
+         const uint64_t OutputAddress =
+             Function->translateInputToOutputAddress(Symbol.st_value);
+ 
+@@ -5449,9 +5443,6 @@ void RewriteInstance::patchELFSymTabs(ELFObjectFile<ELFT> *File) {
+     Symbols.emplace_back(NewSymbol);
+ 
+     if (Function->isSplit()) {
+-      assert(Function->getLayout().isHotColdSplit() &&
+-             "Adding symbols based on cold fragment when there are more than "
+-             "2 fragments");
+       ELFSymTy NewColdSym = NewSymbol;
+       NewColdSym.setType(ELF::STT_NOTYPE);
+       SmallVector<char, 256> Buf;

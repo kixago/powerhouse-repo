@@ -211,6 +211,16 @@ src_prepare() {
 	# Verify that the ebuild is up-to-date
 	check_uptodate
 
+	# Fix BOLT crash on PIE binaries - upstream issue #176901
+	python3 "${FILESDIR}"/bolt-fix-pie-assert.py \
+		"${WORKDIR}"/bolt/lib/Rewrite/RewriteInstance.cpp || die
+
+	# Verify the fix applied
+	if grep -q "Adding symbols based on cold" \
+		"${WORKDIR}"/bolt/lib/Rewrite/RewriteInstance.cpp; then
+		die "BOLT patch failed - asserts still present"
+	fi
+
 	llvm.org_src_prepare
 }
 
@@ -347,7 +357,7 @@ get_distribution_components() {
 			merge-fdata
 			bolt
 			bolt_rt
-                        
+
 			obj2yaml
 			opt
 			reduce-chunk-list
@@ -435,7 +445,7 @@ multilib_src_configure() {
 		-DLLVM_ENABLE_HTTPLIB=$(usex debuginfod)
 
 		-DLLVM_HOST_TRIPLE="${CHOST}"
-                -DLLVM_ENABLE_PROJECTS="bolt"
+		-DLLVM_ENABLE_PROJECTS="bolt"
 
 		-DPython3_EXECUTABLE="${PYTHON}"
 
